@@ -1,0 +1,18 @@
+# Node
+node_modules/
+dist/
+*.ehpk
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Secrets and local config (never commit API keys or tokens)
+.env
+.env.*
+!.env.example
+robot/monitor.json
+
+# Photos and videos (listed in PROJECT.md, kept out of git)
+media/
