@@ -1,0 +1,154 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: peek-a-bot relay (G2 app <-> robot PC <-> Telegram). Deployed by relay/deploy.py.
+
+Parameters:
+  TelegramBotToken: { Type: String, NoEcho: true }
+  TelegramChatId: { Type: String }
+  TelegramAllowedUserIds: { Type: String, Default: "" }
+  TelegramWebhookSecret: { Type: String, NoEcho: true }
+  G2Token: { Type: String, NoEcho: true }
+  RobotToken: { Type: String, NoEcho: true }
+  OperatorName: { Type: String, Default: Operator }
+  TzOffsetMinutes: { Type: String, Default: "540" }
+  BudgetEmail:
+    Type: String
+    Default: ""
+    Description: If set, AWS Budgets emails this address when monthly cost passes 80% of BudgetUsd.
+  BudgetUsd: { Type: Number, Default: 5 }
+  ReservedConcurrency:
+    Type: String
+    Default: "2"
+    Description: Max concurrent runs (caps cost). Leave empty if the account's concurrency quota is too low to reserve.
+
+Conditions:
+  HasBudgetEmail: !Not [!Equals [!Ref BudgetEmail, ""]]
+  HasReservedConcurrency: !Not [!Equals [!Ref ReservedConcurrency, ""]]
+
+Resources:
+  StateTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{ AttributeName: pk, AttributeType: S }]
+      KeySchema: [{ AttributeName: pk, KeyType: HASH }]
+
+  FunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: state-table
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem]
+                Resource: !GetAtt StateTable.Arn
+
+  Function:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Handler: lambda_function.handler
+      Role: !GetAtt FunctionRole.Arn
+      MemorySize: 256
+      Timeout: 15
+      # 料金の上限
+      ReservedConcurrentExecutions: !If [HasReservedConcurrency, !Ref ReservedConcurrency, !Ref AWS::NoValue]
+      Code:
+        ZipFile: |
+          def handler(event, context):
+              return {"statusCode": 503, "body": "code not uploaded yet"}
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref StateTable
+          TELEGRAM_BOT_TOKEN: !Ref TelegramBotToken
+          TELEGRAM_CHAT_ID: !Ref TelegramChatId
+          TELEGRAM_ALLOWED_USER_IDS: !Ref TelegramAllowedUserIds
+          TELEGRAM_WEBHOOK_SECRET: !Ref TelegramWebhookSecret
+          G2_TOKEN: !Ref G2Token
+          ROBOT_TOKEN: !Ref RobotToken
+          G2_OPERATOR_NAME: !Ref OperatorName
+          TZ_OFFSET_MINUTES: !Ref TzOffsetMinutes
+
+  FunctionLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${Function}
+      RetentionInDays: 7
+
+  FunctionUrl:
+    Type: AWS::Lambda::Url
+    DependsOn: FunctionLogs
+    Properties:
+      TargetFunctionArn: !GetAtt Function.Arn
+      AuthType: NONE
+      Cors:
+        AllowOrigins: ["*"]
+        AllowMethods: [GET, POST]
+        AllowHeaders: [authorization, content-type]
+        MaxAge: 600
+
+  # 関数 URL を誰でも呼べるようにする（中で合言葉を確かめる）
+  UrlInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Function
+      Action: lambda:InvokeFunctionUrl
+      Principal: "*"
+      FunctionUrlAuthType: NONE
+
+  UrlInvokeFunctionPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Function
+      Action: lambda:InvokeFunction
+      Principal: "*"
+      InvokedViaFunctionUrl: true
+
+  # 1 分ごとにロボット PC を見回る
+  OfflineCheck:
+    Type: AWS::Events::Rule
+    DependsOn: FunctionLogs
+    Properties:
+      ScheduleExpression: rate(1 minute)
+      Targets:
+        - Id: relay
+          Arn: !GetAtt Function.Arn
+          Input: '{"check_offline": true}'
+
+  OfflineCheckPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Function
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt OfflineCheck.Arn
+
+  Budget:
+    Type: AWS::Budgets::Budget
+    Condition: HasBudgetEmail
+    Properties:
+      Budget:
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: { Amount: !Ref BudgetUsd, Unit: USD }
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref BudgetEmail }]
+
+Outputs:
+  FunctionName:
+    Value: !Ref Function
+  RelayUrl:
+    Value: !GetAtt FunctionUrl.FunctionUrl

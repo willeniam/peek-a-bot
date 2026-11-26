@@ -16,3 +16,6 @@ robot/monitor.json
 
 # Photos and videos (listed in PROJECT.md, kept out of git)
 media/
+
+# Lambda upload package (built by relay/deploy.py)
+relay/relay.zip
