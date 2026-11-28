@@ -1,9 +1,8 @@
 # Peek-a-Bot
 
-See your robot's trouble on Even G2, and fix it with one tap. The team keeps talking on Telegram.
+See your robot's trouble on Even G2, and handle it with one tap. The team keeps talking on Telegram.
 
-Entry for Heads Up: Even Realities Hackathon (TVM Ventures × Daos Hub, build week Nov 23–29, 2026).
-Track: 01 Messaging & News (Telegram). Also entered for Best Telegram integration.
+Built for Heads Up: Even Realities Hackathon (TVM Ventures × Daos Hub, build week Nov 23–29, 2026), Track 01 Messaging & News.
 
 ## The problem
 
