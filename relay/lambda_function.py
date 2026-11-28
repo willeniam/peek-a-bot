@@ -28,6 +28,7 @@ CFG = core.Config.from_env(ENV)
 CHAT_ID = ENV.get("TELEGRAM_CHAT_ID", "")
 TG_BASE = f"https://api.telegram.org/bot{ENV.get('TELEGRAM_BOT_TOKEN', '')}/"
 KEY = {"pk": "state"}
+HEARTBEAT = 5
 
 
 # ---------------- 状態の読み書き ----------------
@@ -38,11 +39,15 @@ def load():
     return {**core.new_state(), **json.loads(item["data"])}, int(item["ver"])
 
 
-def mutate(fn):
-    """fn(S) で S を書き換えて保存する。ほかと同時に書いたらやり直す"""
+def mutate(fn, skip=None):
+    """fn(S) で S を書き換えて保存する。ほかと同時に書いたらやり直す。
+    skip(前, 後) が True なら書かない"""
     for _ in range(6):
         S, ver = load()
+        before = copy.deepcopy(S) if skip else None
         result = fn(S)
+        if skip and ver is not None and skip(before, S):
+            return result
         try:
             if ver is None:
                 TABLE.put_item(Item={**KEY, "data": json.dumps(S), "ver": 1},
@@ -55,6 +60,13 @@ def mutate(fn):
             if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
                 raise
     raise RuntimeError("state is busy")
+
+
+def unchanged_sync(before, after):
+    """時刻以外が同じで、前に書いてから HEARTBEAT 秒たっていなければ書かない"""
+    times = ("last_sync", "last_ok")
+    same = {k: v for k, v in before.items() if k not in times} == {k: v for k, v in after.items() if k not in times}
+    return same and after["last_sync"] - before["last_sync"] < HEARTBEAT
 
 
 # ---------------- Telegram ----------------
@@ -152,7 +164,7 @@ def handler(event, context):
             fx = core.on_command_results(S, b.get("results"))
             fx += core.on_robot_status(S, CFG, b.get("status"))
             return fx, core.take_commands(S)
-        fx, cmds = mutate(sync)
+        fx, cmds = mutate(sync, skip=unchanged_sync)
         run_effects(fx)
         return respond(200, {"commands": cmds})
 
