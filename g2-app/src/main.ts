@@ -41,6 +41,7 @@ app.innerHTML = `
     </form>
     <div class="label">Glasses display (mirror)</div>
     <pre id="mirror" class="mirror">Starting...</pre>
+    <div id="glasses-state" class="dim"></div>
     <ol id="mirror-actions" class="mirror-actions"></ol>
     <div id="mock-box" hidden>
       <div class="label">Demo robot</div>
@@ -54,6 +55,7 @@ app.innerHTML = `
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const inUrl = $<HTMLInputElement>('in-url')
 const inToken = $<HTMLInputElement>('in-token')
+glasses.onStatus = msg => { $('glasses-state').textContent = msg }
 
 let source: Source
 let mock: MockSource | null = null

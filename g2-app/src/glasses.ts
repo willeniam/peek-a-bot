@@ -82,11 +82,16 @@ export class Glasses {
   private lastText = ''
   private queue: Promise<unknown> = Promise.resolve()
 
+  onStatus: (msg: string) => void = () => {}
+
   constructor(private bridge: EvenAppBridge) {}
 
   // 1 回目は createStartUpPageContainer、以降は作り直しか文字の差し替え
   show(s: Screen) {
-    this.queue = this.queue.then(() => this.apply(s)).catch(e => console.error('glasses', e))
+    this.queue = this.queue.then(() => this.apply(s)).catch(e => {
+      console.error('glasses', e)
+      this.onStatus(`Glasses error: ${e instanceof Error ? e.message : String(e)}`)
+    })
     return this.queue
   }
 
@@ -95,9 +100,14 @@ export class Glasses {
     if (key !== this.layoutKey) {
       const page = buildPage(s)
       if (this.layoutKey === '') {
-        await this.bridge.createStartUpPageContainer(new CreateStartUpPageContainer(page))
+        this.onStatus('Glasses: creating the first page...')
+        const res = await this.bridge.createStartUpPageContainer(new CreateStartUpPageContainer(page))
+        // 0 = 成功, 1 = 不正, 2 = 大きすぎ, 3 = メモリ不足。失敗なら次の tick でやり直す
+        this.onStatus(res === 0 ? 'Glasses: OK' : `Glasses: first page failed (code ${res})`)
+        if (res !== 0) return
       } else {
-        await this.bridge.rebuildPageContainer(new RebuildPageContainer(page))
+        const ok = await this.bridge.rebuildPageContainer(new RebuildPageContainer(page))
+        if (!ok) this.onStatus('Glasses: rebuild failed')
       }
       this.layoutKey = key
       this.lastText = s.text
