@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no" />
-    <title>Even Hub Minimal</title>
+    <title>Peek-a-Bot</title>
     <style>
       html, body {
         margin: 0;
@@ -15,16 +15,23 @@
         -webkit-text-size-adjust: 100%;
         overscroll-behavior: none;
       }
+      [hidden] { display: none !important; }
       #app { padding: 16px; box-sizing: border-box; }
       .wrap { max-width: 600px; margin: 0 auto; }
       .label { color: #9a9a9a; font-size: 12px; margin: 16px 0 6px; text-transform: uppercase; letter-spacing: .05em; }
+
+      .screen { background: #000; border-radius: 8px; padding: 12px; min-height: 120px; }
       .mirror {
-        margin: 0; padding: 12px; min-height: 120px;
-        background: #000; color: #4cff6a; border-radius: 8px;
+        margin: 0; color: #4cff6a;
         font: 15px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap;
       }
-      .mirror-actions { margin: 8px 0 0; padding-left: 1.4em; }
-      .mirror-actions li { margin: 4px 0; }
+      .mirror-actions { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+      .mirror-actions button {
+        width: 100%; text-align: left; color: #4cff6a; background: transparent;
+        border: 1px solid #2f7a3c; font: 15px/1.45 ui-monospace, Menlo, Consolas, monospace;
+      }
+      .settings-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+      .settings-row button { padding: 4px 10px; font-size: 13px; }
       button {
         font: inherit; color: #E5E5E5; background: #3a3a3a; border: 1px solid #555;
         border-radius: 6px; padding: 8px 12px;

@@ -26,12 +26,6 @@ const CONTROLS: Action[] = [
   { id: 'back', label: 'Back' },
 ]
 
-// 止まっているときの操作
-const IDLE_CONTROLS: Action[] = [
-  { id: 'retry', label: 'Run last task again' },
-  { id: 'back', label: 'Back' },
-]
-
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 export type Screen ={ text: string; actions: Action[] | null; cardId: string | null }
@@ -49,13 +43,13 @@ export function screenFor(feed: Feed, controlsOpen: boolean): Screen {
     lines.push(`${r.task}   ${r.elapsed ?? 0}s / ${r.seconds ?? '?'}s`)
   }
   lines.push(`Today: ${plural(r.runsToday, 'run')}, ${plural(r.alertsToday, 'alert')}`)
-  if (controlsOpen) {
-    const acts = r.state === 'running' ? CONTROLS : IDLE_CONTROLS
-    return { text: lines.join('\n'), actions: acts, cardId: null }
+  // 遠くからできるのは止めることだけ
+  if (controlsOpen && r.state === 'running') {
+    return { text: lines.join('\n'), actions: CONTROLS, cardId: null }
   }
   lines.push('')
   lines.push(feed.note ? `> ${feed.note}` : '')
-  lines.push('Tap: controls   Double-tap: exit')
+  lines.push(r.state === 'running' ? 'Tap: stop controls   Double-tap: exit' : 'Double-tap: exit')
   return { text: lines.join('\n'), actions: null, cardId: null }
 }
 

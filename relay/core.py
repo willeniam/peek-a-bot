@@ -13,8 +13,13 @@ from datetime import datetime, timedelta, timezone
 OFFLINE_AFTER = 15  # この秒数、ロボットの様子が届かなければ「オフライン」
 NOTE_SECONDS = 6    # 操作のあとの一言を G2 に出しておく秒数
 
-# ログの最後の数行から原因の見当をつける（11/20・21 の展示で実際に出たもの）
+# ログの最後の数行から原因の見当をつける
+USB_GONE = ("Robot USB cable unplugged", "plug the robot's USB cable back in")
 CAUSES = [
+    ("SerialTimeoutException", *USB_GONE),
+    ("Write timeout", *USB_GONE),
+    ("ClearCommError", *USB_GONE),
+    ("PermissionError(13", *USB_GONE),
     ("Could not connect on port", "Robot USB unplugged or COM port changed", "check the robot's USB cable"),
     ("Input voltage", "Motor voltage too low", "check the robot's power adapter and outlet"),
     ("Overload", "Motor overloaded (arm blocked or pushed)", "make sure nothing is touching the arm"),
@@ -23,8 +28,9 @@ CAUSES = [
     ("status packet", "Lost communication with the motors", "check the robot's USB cable and power"),
 ]
 
-ROBOT_ACTIONS = {"retry", "stop", "estop"}
-CARD_ACTIONS = {"retry", "stop", "estop", "ask_staff", "thanks", "onmyway", "dismiss"}
+ROBOT_ACTIONS = {"stop", "estop"}
+CARD_ACTIONS = {"stop", "estop", "ask_staff", "thanks", "onmyway", "dismiss"}
+RUNNING_STATES = ("starting", "connecting", "moving_to_start", "ready", "dancing", "running")
 
 
 def new_state():
@@ -64,15 +70,26 @@ def answer(callback_id, text, alert=False):
     return {"type": "answer", "id": callback_id, "text": text, "alert": alert}
 
 
-def guess(lines):
+def known_cause(lines):
+    """一覧にある原因なら (原因, やること)、なければ None"""
     tail = [l for l in lines if not l.startswith("[")][-8:]
     text = "\n".join(tail)
     for pat, cause, todo in CAUSES:
         if pat in text:
             return cause, todo
-    last = tail[-1].strip()[:80] if tail else ""
-    return (f"Unknown ({last})" if last else "Unknown (robot did not connect)",
-            "check around the robot, its USB cable and power")
+    return None
+
+
+def guess(lines):
+    return known_cause(lines) or ("Unknown error (log is in Telegram)",
+                                  "check around the robot, its USB cable and power")
+
+
+def self_stop(lines):
+    """ロボットが自分で止めて戻ったとき（モーターが熱いなど）の原因。人が止めたときは None"""
+    if not any("止めた: " in l for l in lines):
+        return None
+    return known_cause(lines)
 
 
 # ---------------- ロボットの様子が届いたとき ----------------
@@ -101,12 +118,23 @@ def on_robot_status(S, cfg: Config, st, now=None):
     if state in ("done", "error") and prev not in ("done", "error", "idle"):
         S["runs_today"] += 1
     label = st.get("label") or "task"
+    if state in RUNNING_STATES and prev not in RUNNING_STATES and S["card"] and S["card"]["kind"] == "alert":
+        # トラブルのあと、現地の人が動かし直した
+        reply_to = S["card_msg_id"]
+        S["card"] = None
+        _note(S, f"Restarted on site: {label}", now)
+        fx.append(send(f"▶️ SO-101 restarted on site: <b>{html.escape(label)}</b>", reply_to=reply_to))
     if state == "error":
         cause, todo = guess(st.get("log") or [])
         fx += _alert(S, cfg, f"SO-101 stopped ({label})", cause, todo, task=st.get("label"),
                      log_tail=st.get("log") or [])
     elif state == "frozen":
         fx.append(send("🛑 SO-101 emergency stop: the arm is frozen in place."))
+    elif state == "done" and prev in ("running", "dancing", "returning", "starting") and self_stop(st.get("log") or []):
+        # 正常に終わった形だが、途中でロボットが自分で止めていた
+        cause, todo = self_stop(st.get("log") or [])
+        fx += _alert(S, cfg, f"SO-101 stopped itself ({label})", cause, todo, task=st.get("label"),
+                     log_tail=st.get("log") or [])
     elif state == "done" and prev in ("running", "dancing", "returning", "starting"):
         _note(S, f"{label} finished OK", now)
         if S["card"] and S["card"]["kind"] == "alert":
@@ -132,19 +160,19 @@ def check_offline(S, cfg: Config, now=None):
 def _alert(S, cfg, title, cause, todo, task, log_tail=()):
     S["alerts_today"] += 1
     cid = f"a{int(time.time() * 1000)}"
-    S["last_alert"] = {"title": title, "cause": cause, "todo": todo, "time": cfg.hhmm()}
-    acts = [("ask_staff", "Ask venue staff"), ("retry", "Retry now"), ("dismiss", "Dismiss")]
-    if task is None:
-        acts = [("ask_staff", "Ask venue staff"), ("dismiss", "Dismiss")]
+    S["last_alert"] = {"title": title, "cause": cause, "todo": todo, "time": cfg.hhmm(), "task": task}
+    acts = [("ask_staff", "Ask staff to restart" if task else "Ask venue staff"), ("dismiss", "Dismiss")]
     S["card"] = {"id": cid, "kind": "alert", "time": cfg.hhmm(), "title": title,
                  "body": f"Likely cause: {cause}", "actions": [{"id": a, "label": l} for a, l in acts]}
     S["card_msg_id"] = None
     tail = "\n".join(l for l in log_tail if not l.startswith("["))[-400:]
     text = (f"⚠️ <b>{html.escape(title)}</b> at {cfg.hhmm()}\n"
             f"Likely cause: {html.escape(cause)}\nWhat to do: {html.escape(todo)}")
+    if task:
+        text += f"\nThen restart <b>{html.escape(task)}</b> on the robot PC."
     if tail:
         text += f"\n\n<pre>{html.escape(tail)}</pre>"
-    buttons = [("🔁 Retry", f"{cid}:retry"), ("👍 I'm on it", f"{cid}:onit")] if task else [("👍 I'm on it", f"{cid}:onit")]
+    buttons = [("👍 I'm on it", f"{cid}:onit")]
     return [send(text, buttons, card_id=cid)]
 
 
@@ -193,11 +221,7 @@ def act(S, cfg: Config, card_id, action, who, via, now=None):
         if now - S["last_sync"] > OFFLINE_AFTER:
             _note(S, "Robot PC is offline", now)
             return False, "robot PC is offline", []
-        op = "run" if action == "retry" else action
-        _command(S, op, S["last_task"])
-        if action == "retry":
-            _note(S, "Retrying...", now)
-            return True, None, [send(f"🔁 {by}: retry <b>{html.escape(S['last_task'])}</b>", reply_to=reply_to)]
+        _command(S, action)
         if action == "stop":
             _note(S, "Stopping (arm returns to rest)", now)
             return True, None, [send(f"⏹ {by}: stop", reply_to=reply_to)]
@@ -205,9 +229,10 @@ def act(S, cfg: Config, card_id, action, who, via, now=None):
         return True, None, [send(f"🛑 {by}: EMERGENCY STOP", reply_to=reply_to)]
     if action == "ask_staff":
         a = S["last_alert"] or {"title": "SO-101 needs a check", "todo": "check the robot"}
+        then = f", then restart {html.escape(a['task'])} on the robot PC" if a.get("task") else ""
         _note(S, "Asked venue staff on Telegram", now)
         return True, None, [send(f"🙋 <b>Venue staff, could you help?</b>\n{html.escape(a['title'])}: "
-                                 f"please {html.escape(a['todo'])}.\n— {by}", reply_to=reply_to)]
+                                 f"please {html.escape(a['todo'])}{then}.\n— {by}", reply_to=reply_to)]
     if action == "thanks":
         _note(S, 'Sent "Thanks!" to the group', now)
         return True, None, [send(f"🙏 Thanks! — {by}", reply_to=reply_to)]
@@ -288,8 +313,6 @@ def _message_card(S, cfg, name, text):
     if S["card"] and S["card"]["kind"] == "alert":
         return
     acts = [("thanks", "Thanks!"), ("onmyway", "On my way"), ("dismiss", "Dismiss")]
-    if (S["status"] or {}).get("state") in ("error", "done", "idle", "frozen"):
-        acts.insert(0, ("retry", "Retry now"))
     S["card"] = {"id": f"m{int(time.time() * 1000)}", "kind": "message", "time": cfg.hhmm(), "title": name,
                  "body": text[:120], "actions": [{"id": a, "label": l} for a, l in acts]}
     S["card_msg_id"] = None

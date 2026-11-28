@@ -29,8 +29,12 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 const app = document.getElementById('app')!
 app.innerHTML = `
   <div class="wrap">
-    <div class="label">Robot PC (bridge.py)</div>
+    <div class="settings-row">
+      <div id="conn-summary" class="dim"></div>
+      <button type="button" id="btn-settings" hidden>Settings</button>
+    </div>
     <form id="conn" class="conn">
+      <div class="label">Relay URL and token</div>
       <input id="in-url" placeholder="http://192.168.x.x:8787" autocomplete="off" />
       <input id="in-token" placeholder="G2_TOKEN" autocomplete="off" />
       <div class="buttons">
@@ -40,9 +44,11 @@ app.innerHTML = `
       <div id="conn-state" class="dim"></div>
     </form>
     <div class="label">Glasses display (mirror)</div>
-    <pre id="mirror" class="mirror">Starting...</pre>
+    <div class="screen">
+      <pre id="mirror" class="mirror">Starting...</pre>
+      <ol id="mirror-actions" class="mirror-actions"></ol>
+    </div>
     <div id="glasses-state" class="dim"></div>
-    <ol id="mirror-actions" class="mirror-actions"></ol>
     <div id="mock-box" hidden>
       <div class="label">Demo robot</div>
       <div class="buttons">
@@ -59,19 +65,30 @@ glasses.onStatus = msg => { $('glasses-state').textContent = msg }
 
 let source: Source
 let mock: MockSource | null = null
+let connected = false
+
+function setSettingsOpen(open: boolean) {
+  $('conn').hidden = !open
+  $('btn-settings').hidden = open
+}
+$('btn-settings').onclick = () => setSettingsOpen(true)
 
 function useMock() {
   mock = new MockSource()
   source = mock
+  connected = false
   $('mock-box').hidden = false
   $('conn-state').textContent = 'Demo mode: a simulated robot, nothing is sent to Telegram.'
+  $('conn-summary').textContent = 'Demo mode (no robot)'
 }
 
 function useHttp(url: string, token: string) {
   mock = null
   source = new HttpSource(url, token)
+  connected = false
   $('mock-box').hidden = true
   $('conn-state').textContent = `Connecting to ${url} ...`
+  $('conn-summary').textContent = 'Connecting...'
 }
 
 $<HTMLFormElement>('conn').onsubmit = async e => {
@@ -140,13 +157,19 @@ let failures = 0
 async function tick() {
   try {
     feed = await source.feed()
-    if (failures > 0 && !mock) $('conn-state').textContent = 'Connected.'
+    if (!mock && (!connected || failures > 0)) {
+      $('conn-state').textContent = 'Connected.'
+      $('conn-summary').textContent = 'Connected to the relay'
+      if (!connected) setSettingsOpen(false)
+      connected = true
+    }
     failures = 0
   } catch (e) {
     failures += 1
     console.error('feed', e)
     if (failures < 3) return
     $('conn-state').textContent = `Cannot reach the robot PC: ${(e as Error).message}`
+    $('conn-summary').textContent = `Cannot reach the relay: ${(e as Error).message}`
     feed = {
       robot: { name: 'SO-101', state: 'offline', runsToday: 0, alertsToday: 0 },
       note: 'Cannot reach the robot PC',
@@ -175,7 +198,7 @@ async function pick(index: number) {
 
 glasses.listen({
   onTap: () => {
-    if (feed && !feed.card && !['starting', 'offline'].includes(feed.robot.state)) {
+    if (feed && !feed.card && feed.robot.state === 'running') {
       controlsOpen = true
       void tick()
     }

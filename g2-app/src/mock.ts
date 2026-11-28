@@ -62,11 +62,6 @@ export class MockSource implements Source {
         this.say('Asked venue staff on Telegram')
         this.later(6000, () => this.staffReply())
         break
-      case 'retry':
-        this.card = undefined
-        this.say('Retrying...')
-        this.later(1500, () => this.start(null))
-        break
       case 'stop':
         this.card = undefined
         if (this.state === 'running') {
@@ -114,19 +109,24 @@ export class MockSource implements Source {
       time: hhmm(),
       title: `SO-101 stopped (${TASK})`,
       body: 'Likely cause: robot USB cable unplugged',
-      actions: actions(['ask_staff', 'Ask venue staff'], ['retry', 'Retry now'], ['dismiss', 'Dismiss']),
+      actions: actions(['ask_staff', 'Ask staff to restart'], ['dismiss', 'Dismiss']),
     }
   }
 
+  // スタッフが USB を挿し直して、現地で動かし直す
   private staffReply() {
     this.card = {
       id: `msg-${Date.now()}`,
       kind: 'message',
       time: hhmm(),
       title: 'Venue staff',
-      body: 'Plugged the USB back in. Try again?',
-      actions: actions(['retry', 'Retry now'], ['thanks', 'Thanks!'], ['dismiss', 'Dismiss']),
+      body: 'Plugged the USB back in. Restarting it now.',
+      actions: actions(['thanks', 'Thanks!'], ['dismiss', 'Dismiss']),
     }
+    this.later(4000, () => {
+      this.start(null)
+      this.say(`Restarted on site: ${TASK}`)
+    })
   }
 
   private say(text: string) {

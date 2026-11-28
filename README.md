@@ -14,11 +14,12 @@ The people who run a robot (exhibit staff, lab members, small-factory operators)
 ## What it does
 
 - The robot PC watches the robot app. When a run stops with an error, it reads the last log lines and guesses the cause from a list of errors that really happened at the exhibit (USB unplugged, motor voltage, overload, hot motors, camera, lost motor communication).
-- A short alert goes to a Telegram group: what stopped, the likely cause, what to do, and the log tail. It has Retry and "I'm on it" buttons.
-- Even G2 shows the same alert as one card: `! 11:26  SO-101 stopped (dance)` and `Likely cause: ...`. With the R1 ring or a tap on the glasses you pick Retry now, Ask venue staff, or Dismiss. Retry restarts the last task on the robot.
-- Whatever you do from G2 is posted to the group ("Operator (via G2): retry dance"), so everyone sees who handled it. Pressing the button in Telegram does the same thing.
+- A short alert goes to a Telegram group: what stopped, the likely cause, what to do, and the log tail. It has an "I'm on it" button.
+- Even G2 shows the same alert as one card: `! 11:26  SO-101 stopped (dance)` and `Likely cause: Robot USB cable unplugged`. With a tap on the glasses (or the R1 ring) you pick Ask staff to restart or Dismiss. Ask staff posts a request to the group: what to fix, then restart the task on the robot PC.
+- Nobody can start the robot remotely. Someone at the robot fixes the cause and restarts the task there. G2 and the group then see "SO-101 restarted on site". From a distance you can only stop the arm (Stop, Emergency stop), never start it.
+- Whatever you do from G2 is posted to the group ("Operator (via G2)"), so everyone sees who handled it.
 - Normal messages in the group also show up on G2 as a card, with one-tap replies (Thanks!, On my way).
-- When nothing is wrong, G2 shows one status line (IDLE / RUNNING 12s / 20s / STOPPED / OFFLINE) and today's run and alert counts. A tap opens Stop and Emergency stop.
+- When nothing is wrong, G2 shows one status line (IDLE / RUNNING 12s / 20s / STOPPED / OFFLINE) and today's run and alert counts. While the robot runs, a tap opens Stop and Emergency stop.
 - If the robot PC or the robot app goes quiet for 15 seconds, the group and G2 get an "offline" alert.
 
 ## How it works
@@ -103,7 +104,7 @@ npm run dev
 
 In the app's settings, enter the relay URL (`RELAY_URL`) and `G2_TOKEN`, then Save. "Demo mode (no robot)" runs a fake robot inside the app and sends nothing to Telegram.
 
-On the glasses: tap to open controls, scroll with the ring to choose, tap to confirm, double-tap to exit.
+On the glasses: tap to open controls, swipe on the touch area (or use the R1 ring) to choose, tap to confirm, double-tap to exit.
 
 ## What existed before Nov 23
 
